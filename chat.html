@@ -66,20 +66,25 @@ function parseMeasures(q){
  q=q.replace(/[০-৯]/g,c=>String('০১২৩৪৫৬৭৮৯'.indexOf(c))).replace(/[’′]/g,"'").replace(/[”″]/g,'"');
  const num='(\\d{1,3}(?:\\.\\d{1,2})?)';
  const w=q.match(new RegExp('(?:\\b(?:weight|ojon|wajan|ozon)\\b|ওজন)\\s*(?:is|=|:)?\\s*'+num+'(?:\\s*(?:kg|কেজি|kilo(?:grams?)?))?','i'))||q.match(new RegExp(num+'\\s*(?:kg\\b|কেজি|kilo(?:grams?)?\\b)','i'));
- const ft=q.match(/(?:^|[^\d.])(\d{1,2})\s*(?:feet\b|foot\b|ft\b|ft(?=\d)|ফুট|')\s*(?:(\d{1,2}(?:\.\d{1,2})?)\s*(?:inches\b|inch\b|in\b|ইঞ্চি|")?)?/i);
+ // Inches require an explicit unit, or a compact 5'2 / 5ft2 notation.
+ // Do not consume a following age as inches.
+ const ft=q.match(/(?:^|[^\d.])(\d{1,2})\s*(?:feet\b|foot\b|ft\b|ft(?=\d)|ফুট|')\s*(?:(\d{1,2}(?:\.\d{1,2})?)\s*(?:inches\b|inch\b|in\b|ইঞ্চি|"))?/i);
+ const compact=q.match(/(?:^|[^\d.])(\d{1,2})(?:ft|')(\d{1,2})(?=$|[\s,.;?!])/i);
+ const bareIn=q.match(/(?:^|[^\d.])(\d{1,2})\s*(?:ft|feet|foot|ফুট)\s+(\d{1,2})\s*$/i);
+ const feet=ft?Number(ft[1]):null, inches=ft?Number(ft[2]??compact?.[2]??bareIn?.[2]??0):0;
  const cm=q.match(new RegExp(num+'\\s*(?:cm\\b|centimeters?\\b|centimetres?\\b|সেমি|সেন্টিমিটার)','i'));
  const inch=q.match(new RegExp(num+'\\s*(?:inches\\b|inch\\b|in\\b|ইঞ্চি|")','i'));
- const kg=w?Number(w[1]):null,h=ft?(Number(ft[1])*12+Number(ft[2]||0))*2.54:cm?Number(cm[1]):inch?Number(inch[1])*2.54:null;
+ const kg=w?Number(w[1]):null,h=ft?(feet*12+inches)*2.54:cm?Number(cm[1]):inch?Number(inch[1])*2.54:null;
  const pounds=/\b(?:lbs?|pounds?)\b/i.test(q);
- const bad=(kg!==null&&(kg<15||kg>350))||(h!==null&&(h<80||h>250))||(ft&&Number(ft[2]||0)>=12)||pounds;
+ const bad=(kg!==null&&(kg<15||kg>350))||(h!==null&&(h<80||h>250))||inches>=12||pounds;
  return {kg,h,bad:!!bad};
 }
 
 let bmiContext=null;
 function parseBmiContext(q){
  const s=q.toLowerCase().replace(/[০-৯]/g,c=>String('০১২৩৪৫৬৭৮৯'.indexOf(c))).replace(/\bpregnent\b|\bpregnet\b|\bpregant\b/g,'pregnant');
- const ageMatch=s.match(/(?:\b(?:age|boyosh|boish)\b|বয়স|বয়স)\s*(?:is|=|:)?\s*(\d{1,3})\b/)||s.match(/\b(\d{1,3})\s*(?:years?\s*old|yrs?\s*old|yo)\b/);
- const age=ageMatch?Number(ageMatch[1]):null;
+ const ageMatch=s.match(/(?:\b(?:age|boyosh|boish)\b|বয়স|বয়স)\s*(?:is|=|:)?\s*(\d{1,3})\b/)||s.match(/\b(\d{1,3})\s*(?:years?(?:\s+old)?|yrs?(?:\s+old)?|yo)\b|(\d{1,3})\s*(?:বছর|bochor|bosor)/)||s.match(/^\s*(\d{1,3})\s*[,;]?\s*(?:not\s+pregnant|pregnant\s+na|pregnant\b|গর্ভবতী)/);
+ const age=ageMatch?Number(ageMatch[1]??ageMatch[2]):null;
  const uncertain=/\b(?:might be pregnant|may be pregnant|possibly pregnant|not sure|unsure|could be pregnant|maybe pregnant)\b|গর্ভবতী কি না জানি না|pregnant kina jani na/i.test(s);
  const neg=/\b(?:not\s+pregnant|non[- ]pregnant|no pregnancy|pregnant\s*[:=]?\s*no|pregnant\s+na|pregnancy\s+nei)\b|গর্ভবতী নই|গর্ভবতী না|গর্ভবতী নয়|গর্ভবতী নয়/i.test(s);
  const positive=/\bpregnant\b|\bpregnancy\b|গর্ভবতী|গর্ভাবস্থা/i.test(s);
@@ -89,7 +94,9 @@ function parseBmiContext(q){
 function bmiReply(m,n){
  const a=m.age,p=m.preg;
  if(m.bad||m.invalid)return ['Please check your measurements or age. Enter weight in kg and height in cm, feet + inches, or inches.','পরিমাপ বা বয়স যাচাই করুন। ওজন কেজিতে এবং উচ্চতা সেমি, ফুট-ইঞ্চি বা ইঞ্চিতে লিখুন।','Measurement ba age check korun. Weight kg te ar height cm, ft/in ba inches e bolun.'][n];
- if(m.kg===null||m.h===null)return ['Tell me your weight in kg and height, for example 63 kg and 5 ft.','ওজন কেজিতে ও উচ্চতা বলুন, যেমন ৬৩ কেজি ও ৫ ফুট।','Apnar weight kg te ar height bolun, jemon 63 kg, 5 ft.'][n];
+ if(m.kg===null&&m.h===null)return ['Tell me your weight in kg and height, for example 63 kg and 5 ft.','ওজন কেজিতে ও উচ্চতা বলুন, যেমন ৬৩ কেজি ও ৫ ফুট।','Apnar weight kg te ar height bolun, jemon 63 kg, 5 ft.'][n];
+ if(m.kg===null)return ['What is your weight in kg?','আপনার ওজন কত কেজি?','Apnar weight koto kg?'][n];
+ if(m.h===null)return ['What is your height? For example, 5 ft or 152 cm.','আপনার উচ্চতা কত? যেমন ৫ ফুট বা ১৫২ সেমি।','Apnar height koto? Jemon 5 ft ba 152 cm.'][n];
  if((a!==null&&a<20)||p==='yes')return [
  'Thanks for clarifying. Standard adult BMI categories are not appropriate for '+(p==='yes'?'pregnancy':'people under 20')+'. A clinician can assess your measurements using the relevant age or pregnancy context. Avoid trying to change your weight based on this chat.',
  'তথ্য জানানোর জন্য ধন্যবাদ। '+(p==='yes'?'গর্ভাবস্থায়':'২০ বছরের কম বয়সে')+' সাধারণ প্রাপ্তবয়স্ক BMI শ্রেণিবিভাগ প্রযোজ্য নয়। চিকিৎসকের কাছে উপযুক্ত মূল্যায়ন নিন। এই চ্যাটের ভিত্তিতে ওজন পরিবর্তনের চেষ্টা করবেন না।',
@@ -111,6 +118,22 @@ function bmiReply(m,n){
 }
 function handleBmi(q,n){
  const m=parseMeasures(q),p=parseBmiContext(q),active=lastTopic==='bmi'&&bmiContext!==null;
+ const clean=q.trim().replace(/[০-৯]/g,c=>String('০১২৩৪৫৬৭৮৯'.indexOf(c))).replace(/[\\.!?]+$/,'').trim();
+ // Interpret short answers only in the active BMI flow.
+ if(active){
+  const lead=clean.match(/^(\d{1,3}(?:\.\d{1,2})?)\s*(?:and\b|,|ar\b|ও|এবং)\s*(?=\d)/i);
+  if(lead&&m.h!==null&&m.kg===null){m.kg=Number(lead[1]);if(m.kg<15||m.kg>350)m.bad=true;}
+  const bare=clean.match(/^\d{1,3}(?:\.\d{1,2})?$/);
+  if(bare){
+   const v=Number(bare[0]);
+   if(bmiContext.kg===null&&m.kg===null){m.kg=v;if(v<15||v>350)m.bad=true;}
+   else if(bmiContext.h!==null&&bmiContext.age===null&&Number.isInteger(v)){p.age=v;p.invalid=v<1||v>120;}
+  }
+  if(bmiContext.kg!==null&&bmiContext.h!==null&&bmiContext.preg!=='no'&&p.preg===null&&bmiContext.age!==null){
+   if(/^(?:no|na|না|nope)$/i.test(clean))p.preg='no';
+   else if(/^(?:yes|ha|haan|হ্যাঁ|জি)$/i.test(clean))p.preg='yes';
+  }
+ }
  const explicit=bmiIntent.test(q)&&(/\b(?:bmi|over\s*weight|under\s*weight|healthy weight)\b|বিএমআই|অতিরিক্ত ওজন|ওভারওয়েট|ওভারওয়েট/i.test(q)||m.kg!==null||m.h!==null);
  const follow=active&&(p.age!==null||p.preg!==null||m.kg!==null||m.h!==null)&&!topicOf(q)&&!moodPattern.test(q);
  if(!explicit&&!follow)return false;
